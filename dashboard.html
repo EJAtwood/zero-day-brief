@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zero Day Brief</title>
+<meta name="claude:search" content="A dark, wall-display security operations dashboard showing newly exploited vulnerabilities from the CISA KEV catalog, new critical CVEs, malicious open source packages and zero day news. Each item carries exploitation evidence from CISA and VulnCheck KEV, public exploit indexes and vendor advisories, plus EPSS, CVSS and an SSVC decision hint using CISA Vulnrichment values where available, with a How it works guide showing the data flow and decision tables, with a Refresh button and a daily morning update. Resembles a SOC threat board or vulnerability intelligence wallboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a watch-floor instrument: terse, high-contrast, readable from across a room.
+   IDEA: an air traffic board for exposures: every row is something in flight that may need a decision.
+   PICTURE: the KEV table with SSVC decision chips, plus a 30-day exploitation strip across the top.
+   COLOUR and TYPE: near-black ground in both themes; red = act, amber = attend, slate = track; IBM Plex Sans + Plex Mono for ids.
+   LAYOUT: status bar, KPI rail, then a 3x2 board (KEV left, analyst read centre) of panels that each scroll on their own; stacks below 1100px. */
+:root{color-scheme:dark;--bg:#07090d;--panel:#0e131a;--panel2:#131a23;--line:#1f2935;--ink:#e7edf4;--dim:#8a98a8;--faint:#5b6878;
+ --act:#ff4d5a;--attend:#ffad33;--trackstar:#58a6ff;--track:#5b6878;--ok:#3ccf8e;--focus:#9ecbff;--fs:clamp(12px,1.55vh,16px)}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:var(--fs)/1.45 "IBM Plex Sans",system-ui,Segoe UI,sans-serif;overflow-x:clip}
+a{color:#9ecbff;text-decoration:none}a:hover{text-decoration:underline}
+.mono{font-family:"IBM Plex Mono",ui-monospace,Consolas,monospace}
+button,select,textarea{font:inherit;color:inherit}
+button{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:0 14px;min-height:40px;cursor:pointer}
+button:hover{border-color:#34465a}button:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible,tr:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.primary{background:#16324f;border-color:#2b5d8f;font-weight:600}
+.app{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:clamp(6px,1vh,12px);padding:clamp(8px,1.2vh,14px) clamp(10px,1vw,18px);height:100vh;height:100dvh;overflow:hidden}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px}
+h1{font-size:clamp(17px,2.6vh,30px);font-weight:600;margin:0;letter-spacing:-.01em;line-height:1.1}
+.status{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--dim);font-size:.85em;align-items:center}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ok);margin-right:6px;vertical-align:1px}
+.dot.warn{background:var(--attend)}.dot.bad{background:var(--act)}
+.sp{flex:1}
+.tools{display:flex;gap:8px;flex-wrap:wrap}
+.banner{grid-column:1/-1;background:#3a2a0a;border:1px solid #6b4b10;color:#ffd99a;border-radius:8px;padding:8px 12px;font-size:.9em}
+.kpis{display:grid;grid-template-columns:repeat(7,minmax(0,1fr)) minmax(0,2fr);gap:10px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:clamp(4px,.8vh,10px) 12px;display:flex;align-items:center;gap:10px}
+.kpi.wide{display:block}
+.kpi b{flex:none;display:block;font-size:clamp(20px,3.6vh,40px);font-weight:600;line-height:1.05;font-variant-numeric:tabular-nums}
+.kpi span{color:var(--dim);font-size:.82em;line-height:1.25}
+.kpi.hot b{color:var(--act)}.kpi.warm b{color:var(--attend)}
+.spark{display:flex;align-items:flex-end;gap:2px;height:clamp(18px,3.4vh,40px);margin-top:3px}
+.spark i{flex:1;background:#2b3a4c;border-radius:2px 2px 0 0;min-height:2px}
+.spark i.r{background:var(--act)}
+.board{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1.1fr) minmax(0,1.1fr);grid-template-rows:minmax(0,1.25fr) minmax(0,1fr);gap:12px;min-height:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.panel h2{font-size:1em;font-weight:600;margin:0;padding:clamp(5px,.8vh,10px) 12px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:baseline}
+.panel h2 small{color:var(--dim);font-weight:400;font-size:.8em}
+.body{overflow:auto;flex:1;min-height:0;scrollbar-width:thin;scrollbar-color:#2b3a4c transparent}
+table{width:100%;border-collapse:collapse;font-size:.88em}
+th{position:sticky;top:0;background:var(--panel);text-align:left;color:var(--dim);font-weight:500;font-size:.85em;padding:6px 10px;border-bottom:1px solid var(--line);z-index:1}
+td{padding:clamp(3px,.6vh,7px) 8px;border-bottom:1px solid #16202b;vertical-align:top}
+tr.row{cursor:pointer}tr.row:hover{background:#121b26}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.id{font-family:"IBM Plex Mono",monospace;font-size:.92em;white-space:nowrap}
+.sub{color:var(--dim);font-size:.85em}
+.chip{display:inline-block;border-radius:5px;padding:1px 7px;font-size:.78em;font-weight:600;white-space:nowrap;border:1px solid transparent;margin:1px 3px 1px 0}
+.d-Act{background:var(--act);color:#1a0003}.d-Attend{background:var(--attend);color:#1f1400}.d-Trackstar{background:#13304f;color:#b8dbff;border-color:#2b5d8f}.d-Track{background:#1a222c;color:#9aa8b8}
+.c-rw{background:#3b0d12;color:#ff9aa2;border-color:#6d1a22}
+.c-stack{background:#0f3324;color:#8ff0c1;border-color:#1e6b49}
+.c-likely{color:#8ff0c1;border-color:#1e6b49}
+.c-tag{background:#18212c;color:#b5c3d3}
+.c-new{background:#16324f;color:#b8dbff}
+.prov{display:inline-block;font-size:.68em;font-weight:600;letter-spacing:.02em;padding:0 4px;border-radius:4px;margin:1px 4px 1px 0;vertical-align:1px}
+.p-CISA{color:#8ff0c1;border:1px solid #1e6b49}.p-mix{color:#b8dbff;border:1px solid #2b5d8f}.p-est{color:var(--dim);border:1px dashed #34465a}
+.dis{color:var(--attend)}
+.c-vc{color:#ffd28a;border-color:#7a5512;background:#241a08}.c-lead{color:#ffd28a;border-color:#7a5512}
+.c-vendor{background:#16243a;color:#b8dbff;border-color:#2b4d78}
+.ph{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.ph .sp{flex:1}
+.mini{min-height:28px;padding:0 10px;font-size:.78em;border-radius:6px}
+.ev{margin:0;padding-left:18px}.ev li{margin:2px 0}
+.list{list-style:none;margin:0;padding:0}
+.list li{padding:clamp(4px,.7vh,9px) 12px;border-bottom:1px solid #16202b}
+.list li.row{cursor:pointer}.list li.row:hover{background:#121b26}
+.list .t{font-weight:500;line-height:1.3}
+.bluf{padding:12px 14px;border-bottom:1px solid var(--line);background:#101820}
+.bluf p{margin:4px 0 0}
+.pri{padding:10px 14px;border-bottom:1px solid #16202b}
+.pri ol{margin:6px 0 0;padding-left:20px}.pri li{margin:2px 0}
+.empty{padding:16px 14px;color:var(--dim)}
+.srcs{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:.78em;color:var(--faint)}
+dialog{background:var(--panel);color:var(--ink);border:1px solid #34465a;border-radius:14px;max-width:min(880px,94vw);width:100%;padding:0}
+dialog::backdrop{background:#000a}
+.dlg{padding:18px 20px;display:grid;gap:12px;max-height:86vh;overflow:auto}
+.dlg h3{margin:0;font-size:1.25em;line-height:1.25}
+.kv{display:grid;grid-template-columns:10em minmax(0,1fr);gap:4px 12px;font-size:.92em}
+.kv dt{color:var(--dim)}.kv dd{margin:0;overflow-wrap:anywhere}
+.row2{display:flex;gap:8px;flex-wrap:wrap}
+textarea{width:100%;min-height:120px;background:#0a0f15;border:1px solid var(--line);border-radius:8px;padding:8px;font-size:15px}
+select{background:var(--panel2);border:1px solid var(--line);border-radius:8px;min-height:40px;padding:0 8px}
+.wall .tools .hide-wall{display:none}
+.wall{cursor:none}
+/* Wall mode: denser so more rows fit above the fold on a TV */
+.wall{--fs:clamp(11px,1.4vh,15px)}
+.wall .srcs{display:none}
+.wall .board .sub{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.wall #news .t,.wall #adv .t{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.wall .tools button{min-height:30px;padding:0 10px;font-size:.85em}
+.wall .bluf p,.wall .pri .sub{-webkit-line-clamp:unset;display:block}
+/* How it works */
+dialog.help{max-width:min(1100px,96vw)}
+.hb{gap:14px;line-height:1.55}.hb .lead{margin:0;font-size:1.05em}
+.hhead{display:flex;justify-content:space-between;align-items:center;gap:12px;position:sticky;top:-18px;background:var(--panel);padding:6px 0;z-index:2}
+.hnav{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:.9em;border-bottom:1px solid var(--line);padding-bottom:10px}
+.hb section{border-top:1px solid var(--line);padding-top:10px}
+.hb h4{margin:0 0 8px;font-size:1.1em}
+.steps{margin:8px 0 0;padding-left:22px}.steps li{margin:6px 0}
+.hb pre.mermaid{background:#0a0f15;border:1px solid var(--line);border-radius:10px;padding:12px;overflow-x:auto;font-size:.8em;color:var(--dim);white-space:pre}
+.hb pre.mermaid[data-processed]{color:inherit;white-space:normal;text-align:center}
+.hb pre.mermaid svg{max-width:100%;height:auto}
+.ht{font-size:.85em;width:auto;min-width:60%}.ht th,.ht td{padding:4px 10px;border-bottom:1px solid #16202b;position:static}
+.ht td.c{text-align:center}
+.scroll{overflow-x:auto}
+@media(max-width:1100px){
+ .app{height:auto;overflow:visible}.board{grid-template-columns:minmax(0,1fr);grid-template-rows:none}.panel{max-height:70vh}
+ .kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.kpis .wide{grid-column:1/-1}}
+@media(max-width:600px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}table{font-size:13px}.hide-sm{display:none}.kv{grid-template-columns:minmax(0,1fr)}}
+@media(min-width:2400px) and (min-height:1300px){:root{--fs:19px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+ <header>
+  <h1>Zero day and supply chain brief</h1>
+  <div class="status" id="status"><span><span class="dot warn"></span>Loading feeds…</span></div>
+  <div class="sp"></div>
+  <div class="tools">
+   <button class="primary" id="refresh" title="Pull fresh data (R)">Refresh</button>
+   <button id="wallBtn" title="Full screen; panels flip a page at a time (W)">Wall mode</button>
+   <button id="setBtn" class="hide-wall">Stack and SSVC</button>
+   <button id="helpBtn" class="hide-wall" title="How the dashboard works (?)">How it works</button>
+  </div>
+ </header>
+ <section class="kpis" id="kpis" aria-label="Key figures"></section>
+ <main class="board">
+  <section class="panel"><h2 class="ph">Known exploited, last 30 days <small id="kevSub">CISA KEV</small><span class="sp"></span><button type="button" id="vcToggle" class="mini hide-wall" aria-pressed="false"></button></h2><div class="body" id="kev"></div></section>
+  <section class="panel"><h2>What matters now <small id="anaMeta"></small></h2><div class="body" id="analysis"></div></section>
+  <section class="panel"><h2>Vendor advisories and exploitation wire <small>PSIRT 7d, news 72h, scored</small></h2><div class="body" id="news"></div></section>
+  <section class="panel"><h2>Critical and high package advisories <small>OSV / GHSA, 72h</small></h2><div class="body" id="adv"></div></section>
+  <section class="panel"><h2>Malicious packages <small>OSV, 48h</small></h2><div class="body" id="mal"></div></section>
+  <section class="panel"><h2>New critical CVEs <small>NVD, 72h</small></h2><div class="body" id="nvd"></div></section>
+ </main>
+ <footer class="srcs" id="srcs"></footer>
+</div>
+
+<dialog id="helpDlg" class="help" aria-labelledby="helpTitle"><div class="dlg hb" id="helpBody">
+ <div class="hhead"><h3 id="helpTitle">How the Zero Day Brief works</h3><button type="button" id="helpClose">Close</button></div>
+ <p class="lead">Public feeds, CISA and VulnCheck exploitation lists, public exploit indexes and vendor advisories are pulled by a Python collector into one file, <span class="mono">brief.json</span>. This page reads that file and applies your stack watchlist, then works out every Decision chip in your browser using CISA's SSVC tree. Where CISA has already scored a CVE in Vulnrichment, its values are used; otherwise the CVSS vector stands in.</p>
+ <nav class="hnav" aria-label="Sections"><a href="#h-flow">Data flow</a><a href="#h-refresh">Refresh paths</a><a href="#h-ssvc">SSVC decision</a><a href="#h-table">SSVC table</a><a href="#h-bod">BOD 26-04</a><a href="#h-evidence">Evidence</a><a href="#h-other">Other logic</a><a href="#h-limits">Limits and sources</a></nav>
+
+ <section id="h-flow"><h4>1. Data flow</h4>
+<pre class="mermaid">flowchart LR
+  KEV["CISA KEV catalog"] -->|"adds in last 30 days"| C("collect.py")
+  NVD["NVD CVE API 2.0"] -->|"CVSS vectors for KEV adds; new CRITICAL CVEs, 72h"| C
+  VR["CISA Vulnrichment (raw GitHub)"] -->|"SSVC values per CVE"| C
+  VC["VulnCheck KEV API"] -->|"exploited CVEs, 30d; reports, XDB exploits"| C
+  POC["Metasploit, Exploit-DB, nuclei"] -->|"CVE to public exploit index"| C
+  PS["Vendor PSIRT feeds x6"] -->|"advisories, 7d"| C
+  EPSS["FIRST EPSS"] -->|"probability and percentile"| C
+  OSV["OSV.dev"] -->|"MAL-* 48h; critical/high GHSA 72h"| C
+  RSS["6 news RSS feeds"] -->|"scored headlines, CVE ids"| C
+  C -->|"writes"| B[("brief.json")]
+  AN["analysis.json (5 AM analyst read)"] -->|"merged in"| B
+  B -->|"publish_files"| ART["Artifact files"]
+  ART -->|"fetch on load and every 10 min"| P["This page"]
+  WL["Stack watchlist (this browser)"] -->|"Mission and well-being"| P
+  P -->|"SSVC tree lookup"| D["Decision chips, KPIs, ranking"]</pre>
+ <ol class="steps">
+  <li><b>CISA KEV.</b> Downloads the whole catalog and keeps the entries added in the last 30 days, with vendor, product, due date, required action, CWEs and whether ransomware use is known. It also counts adds per day for the 30-day strip.</li>
+  <li><b>NVD vectors.</b> One NVD call (<span class="mono">hasKev</span>, KEV-added window 30 days) gets the CVSS vector for each recent KEV entry. It prefers CVSS 4.0, then 3.1, then 3.0, taking the Primary scorer when there is one.</li>
+  <li><b>NVD new criticals.</b> Two NVD calls (CVSS v3 CRITICAL and v4 CRITICAL) for CVEs published in the last 72 hours, merged and de-duplicated.</li>
+  <li><b>OSV.</b> For npm, PyPI, Maven, Go, NuGet, crates.io, RubyGems and Packagist, it reads OSV's newest-first change index back 48 hours. Up to 40 MAL-* and 40 GHSA-* ids per ecosystem are fetched in full. Malicious packages need publication in the last 48 hours. Advisories need CRITICAL or HIGH severity and publication in the last 72 hours.</li>
+  <li><b>News.</b> Six RSS feeds (BleepingComputer, The Hacker News, SecurityWeek, The Record, Krebs, SANS ISC), last 72 hours, scored as described under Other logic. CVE ids in each story are extracted.</li>
+  <li><b>VulnCheck KEV.</b> Reads VulnCheck's known-exploited list, newest first, back 30 days. That takes about 5 calls of 100 records each, authenticated with your community token, which the cloud proxy adds. Each CVE keeps its VulnCheck date added, the number and links of exploitation reports, whether VulnCheck's canaries saw it, and its exploits in VulnCheck XDB. Entries not in CISA KEV become "VulnCheck only" rows. For entries that are in CISA KEV, it records how many days earlier VulnCheck listed them.</li>
+  <li><b>PoC indexes.</b> Downloads three public exploit indexes and maps each CVE to its entries: Metasploit's module metadata (about 11 MB), Exploit-DB's CSV (about 10 MB, CVEs taken from the "codes" column) and nuclei's CVE template list. Each index can fail on its own without stopping the others.</li>
+  <li><b>Vendor PSIRT.</b> RSS from Microsoft MSRC, Cisco, Palo Alto, Fortinet, Ivanti and Chrome releases, last 7 days. It extracts CVE ids, takes severity from a CVSS score or the words Critical or High, and flags in-the-wild wording such as "exploit exists in the wild" or "actively exploited". MSRC revisions are de-duplicated, and Chrome posts without CVEs are dropped. Broadcom/VMware, F5 and Citrix publish no usable public feed, so VulnCheck KEV covers their exploitation.</li>
+  <li><b>EPSS.</b> FIRST EPSS scores for every KEV, VulnCheck-only and new critical CVE on the board.</li>
+  <li><b>CISA Vulnrichment.</b> For the same CVEs, it fetches <span class="mono">cisagov/vulnrichment/develop/&lt;year&gt;/&lt;n÷1000&gt;xxx/&lt;CVE&gt;.json</span>. From the CISA-ADP container it reads the SSVC Exploitation, Automatable and Technical Impact values. A 404 means CISA hasn't enriched that CVE yet, which is normal for CVEs only a day or two old.</li>
+  <li><b>SSVC inputs.</b> Each CVE gets its Exploitation, Automatable and Technical Impact values, the source of each, the CVSS estimate kept for comparison, and its KEV status (see SSVC decision).</li>
+  <li><b>Write and publish.</b> Everything goes into <span class="mono">brief.json</span> along with a per-source health list (the footer). That file is published to the artifact. Index.html is never touched by a data run.</li>
+  <li><b>Page.</b> Loads <span class="mono">brief.json</span> and <span class="mono">analysis.json</span> if present. It matches each item against your watchlist, works out the decision, sorts, renders, and re-checks every 10 minutes.</li>
+ </ol></section>
+
+ <section id="h-refresh"><h4>2. Refresh paths</h4>
+<pre class="mermaid">flowchart TD
+  S["Scheduled run"] -->|"collect.py + optional analyst read"| PUB["publish brief.json"]
+  R["Refresh button"] -->|"fire_trigger via Claude Code connector"| CS["Cloud session"]
+  CS -->|"collect.py, about 30-60 s"| PUB
+  PUB --> ART["Artifact brief.json"]
+  R -.->|"polls every 10 s, up to 8 min, for a new generated_at"| ART
+  L["serve.py on a local PC"] -->|"pulls at start, then hourly; Refresh pulls now"| LP["local brief.json"]</pre>
+ <ol class="steps">
+  <li><b>Scheduled.</b> A scheduled job (weekdays, early morning, in the reference setup) runs the collector, optionally writes the analyst read (What matters now) and publishes both.</li>
+  <li><b>Refresh in a hosted page.</b> When a refresh trigger is configured, the button asks the Claude Code connector to fire it. That trigger runs the collector in a cloud session and publishes only <span class="mono">brief.json</span>. Pages can't call outside hosts directly, so the page polls its own file until <span class="mono">generated_at</span> changes.</li>
+  <li><b>Local mode.</b> When served by <span class="mono">serve.py</span>, Refresh calls the local server, which pulls every feed immediately.</li>
+  <li><b>Staleness.</b> The status dot turns red and a banner appears when data is more than 26 hours old, or 74 hours over a weekend (Saturday through Monday).</li>
+ </ol></section>
+
+ <section id="h-ssvc"><h4>3. SSVC decision, step by step</h4>
+<pre class="mermaid">flowchart TD
+  A["CVE on the board"] --> K{"In CISA KEV?"}
+  K -->|"yes"| EA["Exploitation = active (source: KEV)"]
+  K -->|"no"| VK{"In VulnCheck KEV?"}
+  VK -->|"yes"| EV["Exploitation = active (source: VulnCheck)"]
+  VK -->|"no"| PI{"In Metasploit, Exploit-DB or nuclei?"}
+  PI -->|"yes"| EP2["Exploitation = poc (source: that index)"]
+  PI -->|"no"| NW{"Named in a scored news story?"}
+  NW -->|"yes"| EP["Exploitation = poc (source: news)"]
+  NW -->|"no"| EN["Exploitation = none"]
+  EA --> V{"Vulnrichment record?"}
+  EV --> V
+  EP2 --> V
+  EP --> V
+  EN --> V
+  V -->|"yes"| VM["Exploitation = stronger of local and CISA. Automatable and Technical Impact = CISA's values"]
+  V -->|"no"| CV["Automatable and Technical Impact estimated from CVSS vector"]
+  VM --> M["Mission and well-being from stack watchlist"]
+  CV --> M
+  M --> T["Look up CISA coordinator tree v2.0.3"]
+  T --> OUT["Track / Track* / Attend / Act"]</pre>
+ <ol class="steps">
+  <li><b>Exploitation (none, poc, active).</b> The first match in this order wins. CISA KEV, or NVD flagging the CVE as KEV, gives <i>active</i> (source CISA KEV). VulnCheck KEV gives <i>active</i> (source VulnCheck). A Metasploit module, Exploit-DB entry or nuclei template gives <i>poc</i> (source: that index). A mention in a scored news story in the last 72 hours gives <i>poc</i> (source: news). Anything else is <i>none</i>. Vendor advisories never set exploitation on their own. They are shown as evidence, and their in-the-wild wording raises them on the wire.</li>
+  <li><b>Vulnrichment exploitation.</b> The stronger of the local value and CISA's wins, ranked none &lt; poc &lt; active. CISA's snapshot may predate a KEV listing, so a KEV entry is never downgraded. CISA's "public poc" is read as poc.</li>
+  <li><b>Automatable (yes, no).</b> CISA's Vulnrichment value if present. Otherwise the CVSS estimate is <i>yes</i> only when <span class="mono">AV:N</span>, <span class="mono">AC:L</span>, <span class="mono">PR:N</span> and <span class="mono">UI:N</span> (or no UI metric) all hold, and CVSS 4.0 <span class="mono">AT:P</span> forces <i>no</i>.</li>
+  <li><b>Technical impact (partial, total).</b> CISA's value if present. Otherwise the CVSS estimate is <i>total</i> when Confidentiality and Integrity are both High (<span class="mono">C/I</span>, or <span class="mono">VC/VI</span> in 4.0), or when scope is Changed and either one is High. Anything else is <i>partial</i>.</li>
+  <li><b>Mission and well-being (low, medium, high).</b> Each item's text (vendor, product and name for KEV, the description for NVD) is matched against your watchlist, whole word and case-insensitive. The confirmed list is checked first. A confirmed match gives <i>high</i>. A likely match gives your default, or <i>medium</i> if the default is low. No match gives your default, which starts at <i>medium</i>. This collapses CISA's two sub-questions, mission prevalence and public well-being impact, into one value.</li>
+  <li><b>Lookup.</b> The four values are looked up in the table below. If Automatable or Technical impact is still missing (no CVSS vector and no Vulnrichment record), the chip shows a <b>?</b> and falls back to Attend for active items and Track for everything else.</li>
+  <li><b>Source tag.</b> Next to each chip, <span class="prov p-CISA">CISA</span> means both Automatable and Technical impact came from Vulnrichment. <span class="prov p-mix">mix</span> means one did. <span class="prov p-est">est</span> means both were estimated from CVSS. The item's detail view shows each input with its source, and flags where the CVSS estimate disagreed with CISA.</li>
+ </ol>
+ <p class="sub" id="helpAgree"></p></section>
+
+ <section id="h-table"><h4>4. The SSVC table in use</h4>
+ <p class="sub">This is CISA's coordinator tree v2.0.3, all 36 outcomes, drawn straight from the table the page uses. It was checked on Dec 14, 2026, row by row, against CISA's SSVC Guide (Table 9) and CERT/CC's published decision table. One row was wrong and has been fixed: none, not automatable, partial, high mission is Track, not Track*.</p>
+ <div class="scroll"><table class="ht" id="ssvcTable"></table></div>
+ <p class="sub">CISA's meanings: Track means no action now, fix within standard update timelines. Track* means the same, but the item has traits worth closer monitoring. Attend means supervisor-level attention and a fix sooner than standard timelines. Act means supervisor- and leadership-level attention and a fix as soon as possible.</p></section>
+
+ <section id="h-bod"><h4>5. BOD 26-04 timeline column</h4>
+ <p>The KEV table's last column shows CISA's federal response timeline as two values, <b>if internet-facing / if internal</b>. The inputs are whether the CVE is in KEV, whether the asset is publicly exposed (both answers shown), Automatable and Technical impact. All 16 rows were checked on Dec 14, 2026 against CERT/CC's published CISA response timeline table. This is a yardstick for your own SLAs, not a mandate outside federal agencies.</p>
+ <div class="scroll"><table class="ht" id="bodTable"></table></div>
+ <p class="sub">FSU means fix at the next scheduled upgrade. 60D, 14D and 3D are days to remediate. 3DF means 3 days plus a forensic check for compromise.</p></section>
+
+ <section id="h-evidence"><h4>6. Evidence and early warning</h4>
+ <ol class="steps">
+  <li><b>Known exploited panel.</b> It shows all CISA KEV adds for the last 30 days. It also shows VulnCheck-only rows (exploited, but not yet in CISA KEV) that match your stack. The panel button switches between stack matches and all VulnCheck-only rows. Most of the full list is long-tail software such as WordPress plugins, which is why stack matches are the default.</li>
+  <li><b>Chips.</b> <span class="chip c-vc">VulnCheck only</span> means exploited but not in CISA KEV. <span class="chip c-lead">VC +Nd</span> means VulnCheck listed it N days before CISA did. <span class="chip c-tag">PoC n</span> counts the public exploit entries found.</li>
+  <li><b>Evidence in each item's detail view.</b> It lists the CISA KEV date, the VulnCheck date with its report links and XDB exploits, public exploit links, and any vendor advisory that names the CVE. All of it is included in the ticket text.</li>
+  <li><b>Vendor wire.</b> Vendor advisories and news share the wire panel. An advisory scores 3 as a primary source, plus 8 if it is exploited (in-the-wild wording, or naming a CVE that is in CISA or VulnCheck KEV). Critical adds 5 and High adds 2. Keyword rules add half their weight, and an advisory gains 3 if under 24 hours old or 1 if under 72. Each vendor is capped at 15 advisories, so one Patch Tuesday can't flood the wire. Stack matches sort higher.</li>
+  <li><b>KPIs.</b> The "Exploited, not yet in CISA KEV" tile counts VulnCheck-only CVEs over 30 days and how many match your stack. The exploited tile counts exploited vendor advisories along with headlines.</li>
+  <li><b>BOD 26-04.</b> The column treats only CISA KEV as "in KEV", since that is what the directive uses. VulnCheck-only rows are timed as not-in-KEV, so their timelines are a floor.</li>
+ </ol>
+ <p class="sub" id="helpLead"></p></section>
+
+ <section id="h-other"><h4>7. Other logic on the board</h4>
+ <ol class="steps">
+  <li><b>Sorting.</b> Items are sorted by decision rank (Act, Attend, Track*, Track), then by stack match, then by EPSS. The KEV table puts entries added since yesterday at the top first. EPSS never changes a decision.</li>
+  <li><b>What matters now.</b> Shows the analyst read when one is present. It always adds an auto-ranked list of KEV entries added in the last 7 days whose decision is Attend or Act, up to 8 of them.</li>
+  <li><b>KPIs.</b> KEV adds since yesterday and in the last 7 days, KEV entries rated Act, new critical CVEs in the last 72 hours, malicious packages in the last 48 hours, and zero day or exploited headlines. The strip shows KEV adds per day, and days with 3 or more adds are drawn red.</li>
+  <li><b>News scoring.</b> Each rule adds its full weight when it matches the title and half its weight (rounded down) when it matches only the summary. The weights are zero day 6, exploited in the wild 5, KEV 4, supply chain 4, urgent or out-of-band 3, ransomware 2, financial sector 2, RCE or auth bypass 2, and CVE id 1. Stories scoring under 3 are dropped. Stories gain 3 points if under 12 hours old, or 1 point if under 24. Near-duplicate titles are removed, and the top 60 are kept.</li>
+  <li><b>Stack chips.</b> "In stack" (confirmed) and "Likely stack" (guess) are applied to every panel. The match is whole word and case-insensitive, and the watchlist is saved only in this browser.</li>
+  <li><b>Ticket text.</b> "Copy as ticket text" writes the decision, each SSVC input with its source, CVSS, EPSS, the BOD timeline and links, ready to paste into a ticket.</li>
+ </ol></section>
+
+ <section id="h-limits"><h4>8. Limits and sources</h4>
+ <ol class="steps">
+  <li>PoC detection covers Metasploit, Exploit-DB, nuclei and VulnCheck XDB. Exploit code that only exists in a random GitHub repo is caught only if VulnCheck XDB or the news picks it up.</li>
+  <li>VulnCheck's community data comes under its own terms. Check them before using the board at work, and use your organization's own license there if it has one.</li>
+  <li>No dark web or closed-source intelligence is included. That belongs in commercial intelligence feeds and your sector's ISAC.</li>
+  <li>The CVSS estimate of Technical impact is stricter than CISA's definition, which also counts total information disclosure as total. That is why the estimate sometimes reads partial where CISA says total.</li>
+  <li>Mission and well-being is a single value from name matching. It can't see whether the product is actually deployed or exposed. Scanner and asset inventory data would answer that.</li>
+  <li>Vulnrichment usually covers KEV entries within days, but brand-new CVEs often have no record yet. Those items are tagged <span class="prov p-est">est</span>.</li>
+ </ol>
+ <p class="sub">Sources: <a href="https://www.cisa.gov/ssvc" target="_blank" rel="noopener">CISA SSVC</a> · <a href="https://www.cisa.gov/sites/default/files/publications/cisa-ssvc-guide%20508c.pdf" target="_blank" rel="noopener">CISA SSVC Guide</a> · <a href="https://github.com/CERTCC/SSVC/blob/main/data/csv/cisa/cisa_coordinator_2_0_3.csv" target="_blank" rel="noopener">CERT/CC coordinator table</a> · <a href="https://certcc.github.io/SSVC/howto/cisa_response/" target="_blank" rel="noopener">CERT/CC response timeline</a> · <a href="https://github.com/cisagov/vulnrichment" target="_blank" rel="noopener">CISA Vulnrichment</a> · <a href="https://www.vulncheck.com/kev" target="_blank" rel="noopener">VulnCheck KEV</a> · <a href="https://docs.vulncheck.com/api/indice" target="_blank" rel="noopener">VulnCheck API</a></p></section>
+</div></dialog>
+
+<dialog id="dlg"><div class="dlg" id="dlgBody"></div></dialog>
+<dialog id="setDlg"><form class="dlg" id="setForm" method="dialog">
+ <h3>Stack watchlist, SSVC and wall mode</h3>
+ <p class="sub" style="margin:0">Items that name a vendor or product here get an "In stack" chip and float up. Confirmed is what you know your organization runs; Likely is a guess until confirmed. One keyword per line, matched case-insensitively. Saved in this browser only.</p>
+ <label>Confirmed stack<textarea id="wlConfirmed"></textarea></label>
+ <label>Likely stack (guesses)<textarea id="wlLikely"></textarea></label>
+ <label>Default SSVC Mission and Well-being for items not in the stack
+  <select id="mission"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+ <label>Wall mode: seconds each page stays up before flipping
+  <select id="flipSel"><option>15</option><option>20</option><option>30</option><option>45</option><option>60</option><option>90</option></select></label>
+ <p class="sub" style="margin:0">Confirmed stack items are scored with Mission and Well-being High, likely stack with Medium or your default, whichever is higher.</p>
+ <div class="row2"><button class="primary" id="saveSet" type="submit">Save</button><button type="button" id="resetSet">Reset to defaults</button><button type="button" onclick="this.closest('dialog').close()">Cancel</button></div>
+</form></dialog>
+
+<!-- Optional deployment settings (time zone, schedule, confirmed stack, tool names, refresh trigger). See config.example.js. -->
+<script src="config.js"></script>
+<script>
+{
+// Deployment-specific settings come from an optional window.ZDB_CONFIG block placed before this script.
+// The public copy ships without one: browser time zone, empty confirmed stack, generic tool names, no live trigger.
+const CFG0=window.ZDB_CONFIG||{};
+const TZ=CFG0.tz||Intl.DateTimeFormat().resolvedOptions().timeZone;
+const TZL=CFG0.tzLabel?' '+CFG0.tzLabel:'';
+const SCHED=CFG0.schedule||'';
+const TOOLS=Object.assign({scanner:'Your vulnerability scanner',sca:'Your SCA / container scanning tool',itsm:'your ticketing system'},CFG0.tools||{});
+const DEFAULT_CONFIRMED=CFG0.confirmed||[];
+const DEFAULT_LIKELY=['Microsoft','Exchange','Windows','SharePoint','.NET','Azure','Cisco','Fortinet','FortiOS','Citrix','NetScaler','Ivanti','VMware','Broadcom','F5','BIG-IP','Oracle','Juniper','Okta','Atlassian','Confluence','Jira','Google Chrome','Chromium','Apple','Linux Kernel','Red Hat','IBM','SAP','Kubernetes','Jenkins','GitHub Enterprise','GitHub Actions','GitLab','OpenSSL','OpenSSH','Oracle Java','Apache HTTP Server','Apache Tomcat','Tomcat','Apache Struts','Log4j','Spring Framework','Spring Boot','Databricks','Snowflake','Spark','Kafka','Hadoop','AWS','Splunk','CrowdStrike','Zscaler','Veeam','Commvault','MOVEit','Progress','SolarWinds','Salesforce','Workday','Adobe','Mozilla','Firefox','WhatsApp'];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeUrl=u=>/^https:\/\//i.test(u||'')?esc(u):'#';
+const store={get(k,d){try{const v=localStorage.getItem('zdb.'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('zdb.'+k,JSON.stringify(v))}catch(e){}}};
+let cfg={confirmed:store.get('confirmed',DEFAULT_CONFIRMED),likely:store.get('likely',DEFAULT_LIKELY),mission:store.get('mission','medium')};
+let DATA=null,MODE='static',ITEMS={},lastLoad=null,busy=false;
+const REFRESH_TRIGGER=CFG0.refreshTrigger||'',CCR='Claude Code Remote';let MCP=null;
+
+const fmt=(iso,opts)=>{if(!iso)return '';const d=new Date(iso);if(isNaN(d))return esc(iso);return d.toLocaleString('en-US',Object.assign({timeZone:TZ},opts||{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}))};
+const ago=iso=>{const d=new Date(iso);if(isNaN(d))return '';const m=Math.round((Date.now()-d)/60000);if(m<60)return m+'m ago';const h=Math.round(m/60);return h<48?h+'h ago':Math.round(h/24)+'d ago'};
+const dateOnly=s=>{if(!s)return '';const [y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('en-US',{month:'short',day:'numeric'})};
+
+const reCache={};const kwRe=k=>reCache[k]||(reCache[k]=new RegExp('(^|[^a-z0-9])'+k.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?=$|[^a-z0-9])','i'));
+function stackHit(text){const t=text||'';
+ for(const k of cfg.confirmed)if(k&&kwRe(k).test(t))return{level:'confirmed',k};
+ for(const k of cfg.likely)if(k&&kwRe(k).test(t))return{level:'likely',k};return null}
+const lvl={low:0,medium:1,high:2};
+function missionFor(hit){if(hit?.level==='confirmed')return 'high';if(hit?.level==='likely')return lvl[cfg.mission]>=1?cfg.mission:'medium';return cfg.mission}
+// CISA SSVC coordinator tree v2.0.3 (Exploitation, Automatable, Technical Impact, Mission & Well-being) -> Track / Track* / Attend / Act.
+// Values per row are [Low, Medium, High] Mission & Well-being. Verified 2026-12-14 against all 36 rows of
+// CISA SSVC Guide Table 9 and CERT/CC data/csv/cisa/cisa_coordinator_2_0_3.csv (one fix: none|no|partial|high is Track, not Track*).
+const SSVC_ROWS={'active|yes|partial':['Attend','Attend','Act'],'active|yes|total':['Attend','Act','Act'],'active|no|partial':['Track','Track','Attend'],'active|no|total':['Track','Attend','Act'],
+ 'poc|yes|total':['Track','Track*','Attend'],'poc|yes|partial':['Track','Track','Attend'],'poc|no|total':['Track','Track*','Attend'],'poc|no|partial':['Track','Track','Track*'],
+ 'none|yes|total':['Track','Track','Attend'],'none|yes|partial':['Track','Track','Attend'],'none|no|total':['Track','Track','Track*'],'none|no|partial':['Track','Track','Track']};
+function ssvc(s,mission){if(!s)return null;const e=s.exploitation||'none',a=s.automatable,t=s.technical_impact;
+ if(!a||!t)return{d:e==='active'?'Attend':'Track',partial:true};
+ return{d:SSVC_ROWS[`${e}|${a}|${t}`][lvl[mission]??1]}}
+// CISA BOD 26-04 response timeline tree (In KEV, Publicly exposed, Automatable, Technical impact) -> FSU / 60D / 14D / 3D / 3DF
+const BOD={'0000':'FSU','1000':'14D','0100':'60D','0010':'60D','0001':'FSU','1100':'14D','1010':'14D','0110':'14D','1001':'14D','0101':'14D','0011':'60D','1110':'3D','1101':'3DF','1011':'3DF','0111':'3D','1111':'3DF'};
+// Verified 2026-12-14 against CERT/CC's CISA response timeline table (16 rows). First input is the KEV listing itself.
+const inKev=s=>s.in_kev??(s.exploitation==='active');
+function bod(s,exposed){if(!s||!s.automatable||!s.technical_impact)return null;return BOD[`${inKev(s)?1:0}${exposed?1:0}${s.automatable==='yes'?1:0}${s.technical_impact==='total'?1:0}`]}
+const bodTxt=s=>{const x=bod(s,true),i=bod(s,false);return x?`${x} / ${i}`:'n/a'};
+const rank={Act:3,Attend:2,'Track*':1,Track:0};
+const SRC={vulnrichment:'CISA Vulnrichment',cvss:'CVSS estimate',kev:'CISA KEV',vulncheck:'VulnCheck KEV',metasploit:'Metasploit module',exploitdb:'Exploit-DB entry',nuclei:'nuclei template',news:'news mention',none:'no evidence found'};
+let vcAll=store.get('vcAll',false);
+// Where Automatable and Technical Impact came from: CISA = both from Vulnrichment, est = both from CVSS, mix = one each.
+function provenance(s){const a=s?.src?.automatable,t=s?.src?.technical_impact;if(!s?.src)return'est';
+ if(a==='vulnrichment'&&t==='vulnrichment')return'CISA';if(a==='vulnrichment'||t==='vulnrichment')return'mix';return'est'}
+const provTitle={CISA:'Automatable and Technical Impact from CISA Vulnrichment',mix:'One input from CISA Vulnrichment, one estimated from CVSS',est:'Automatable and Technical Impact estimated from the CVSS vector'};
+const dchip=(r,s)=>{if(!r)return'';const p=s?provenance(s):null;
+ return `<span class="chip d-${r.d==='Track*'?'Trackstar':r.d}" title="SSVC hint${r.partial?' (inputs missing, partial)':''}${p?': '+provTitle[p]:''}">${esc(r.d)}${r.partial?'?':''}</span>${p?`<span class="prov p-${p}" title="${provTitle[p]}">${p==='CISA'?'CISA':p}</span>`:''}`};
+const srcTxt=(s,f)=>esc(SRC[s?.src?.[f]]||'unknown');
+const schip=h=>h?`<span class="chip ${h.level==='confirmed'?'c-stack':'c-likely'}" title="${h.level==='confirmed'?'Confirmed':'Likely (guess)'} stack match: ${esc(h.k)}">${h.level==='confirmed'?'In stack':'Likely stack'}: ${esc(h.k)}</span>`:'';
+const epssTxt=e=>e?`${(e.epss*100).toFixed(e.epss<0.1?1:0)}%`:'n/a';
+
+function enrich(){ITEMS={};const D=DATA;
+ (D.kev?.recent||[]).forEach(r=>{r._hit=stackHit(`${r.vendor} ${r.product} ${r.name}`);r._ssvc=ssvc(r.ssvc,missionFor(r._hit));ITEMS[r.cve]={type:'kev',r}});
+ (D.nvd_critical||[]).forEach(r=>{r._hit=stackHit(r.desc);r._ssvc=ssvc(r.ssvc,missionFor(r._hit));ITEMS['nvd:'+r.cve]={type:'nvd',r}});
+ (D.vulncheck_kev?.only||[]).forEach(r=>{r._hit=stackHit(`${r.vendor} ${r.product} ${r.name}`);r._ssvc=ssvc(r.ssvc,missionFor(r._hit));ITEMS['vc:'+r.cve]={type:'vc',r}});
+ (D.psirt||[]).forEach((r,i)=>{r._hit=stackHit(`${r.source} ${r.title}`);ITEMS['ps:'+i]={type:'psirt',r}});
+ (D.supply_chain?.malicious||[]).forEach(r=>{r._hit=stackHit(r.pkg);ITEMS[r.id]={type:'mal',r}});
+ (D.supply_chain?.advisories||[]).forEach(r=>{r._hit=stackHit(`${r.pkg} ${r.summary}`);ITEMS[r.id]={type:'adv',r}});
+ (D.news||[]).forEach((r,i)=>{r._hit=stackHit(r.title);ITEMS['news:'+i]={type:'news',r}});}
+
+function renderStatus(){setTimeout(()=>wallBadge&&wallBadge(),0);const D=DATA,g=D.generated_at,ageH=(Date.now()-new Date(g))/36e5;
+ const limit=[0,1,6].includes(new Date().getDay())?74:26; // weekday-only schedule: allow the weekend gap
+ const bad=(D.sources||[]).filter(s=>!s.ok);
+ const cls=ageH>limit?'bad':(bad.length?'warn':'');
+ $('status').innerHTML=`<span><span class="dot ${cls}"></span>Data as of ${fmt(g)}${TZL} (${ago(g)})</span>
+  <span>${MODE==='local'?'Live mode: Refresh pulls all feeds now':(MCP&&REFRESH_TRIGGER)?'Refresh pulls all feeds live (about 1 to 2 min)'+(SCHED?' · Auto update '+esc(SCHED):''):(SCHED?'Auto update '+esc(SCHED):'Refresh reloads the latest brief.json')}</span>
+  ${D.kev?`<span class="mono">KEV v${esc(D.kev.catalog_version)} · ${esc(D.kev.total)} total</span>`:''}
+  ${bad.length?`<span style="color:var(--attend)">${bad.length} source${bad.length>1?'s':''} failed</span>`:''}`;
+ const old=document.querySelector('.banner');if(old)old.remove();
+ if(ageH>limit){const b=document.createElement('div');b.className='banner';b.textContent=`Data is ${Math.round(ageH)} hours old. The scheduled update may have failed; press Refresh or check the source list at the bottom.`;$('kpis').before(b)}
+ $('srcs').innerHTML='Sources: '+(D.sources||[]).map(s=>`<span title="${esc(s.error||'')}">${s.ok?'✓':'✗'} ${esc(s.name)}${s.ok&&s.count!=null?' ('+esc(s.count)+')':''}</span>`).join('')+(lastLoad?`<span>Page checked ${fmt(lastLoad.toISOString(),{hour:'numeric',minute:'2-digit'})}</span>`:'')}
+
+function renderKpis(){const D=DATA,k=D.kev||{},sc=D.supply_chain||{};
+ const zd=(D.news||[]).filter(n=>n.tags.includes('zero-day')||n.tags.includes('exploited')).length+(D.psirt||[]).filter(n=>n.tags.includes('exploited')).length;
+ const vco=D.vulncheck_kev?.only||[],vcStack=vco.filter(r=>r._hit).length;
+ const actN=(k.recent||[]).filter(r=>r._ssvc?.d==='Act').length;
+ const days=k.by_day||[],max=Math.max(1,...days.map(d=>d.n));
+ const tiles=[
+  [k.added_1d,'KEV adds since yesterday',k.added_1d?'hot':''],
+  [k.added_7d,'KEV adds, 7 days',''],
+  [actN,'KEV rated Act (SSVC hint)',actN?'hot':''],
+  [D.vulncheck_kev?D.vulncheck_kev.only_30d:'–',`VulnCheck only, 30d${D.vulncheck_kev?` · ${vcStack} in stack`:''}`,vcStack?'warm':''],
+  [(D.nvd_critical||[]).length,'New critical CVEs, 72h',''],
+  [(sc.malicious||[]).length,'Malicious packages, 48h',(sc.malicious||[]).length?'warm':''],
+  [zd,'Exploited / zero day items',zd?'warm':'']];
+ $('kpis').innerHTML=tiles.map(([v,l,c])=>`<div class="kpi ${c}"><b>${esc(v??'–')}</b><span>${esc(l)}</span></div>`).join('')+
+ `<div class="kpi wide"><span>KEV additions per day, last 30 days · ${esc(k.ransomware_30d??0)} ransomware-linked</span><div class="spark" role="img" aria-label="KEV additions per day">${days.map(d=>`<i class="${d.n>=3?'r':''}" style="height:${Math.max(4,d.n/max*100)}%" title="${esc(dateOnly(d.date))}: ${d.n}"></i>`).join('')}</div></div>`}
+
+function sortHot(a,b){return (rank[b._ssvc?.d]??-1)-(rank[a._ssvc?.d]??-1)||((b._hit?2:0)-(a._hit?2:0))||((b.epss?.epss||0)-(a.epss?.epss||0))}
+
+function renderKev(){const cisa=(DATA.kev?.recent||[]).map(r=>({...r,_k:r.cve}));const vco=(DATA.vulncheck_kev?.only||[]).map(r=>({...r,_k:'vc:'+r.cve,_vc:1}));
+ const vcShown=vcAll?vco:vco.filter(r=>r._hit);const rows=cisa.concat(vcShown);
+ const b=$('vcToggle');if(DATA.vulncheck_kev){b.hidden=false;b.textContent=vcAll?`VulnCheck: stack only`:`VulnCheck: show newest ${vco.length}`;b.setAttribute('aria-pressed',String(vcAll));
+  $('kevSub').textContent=`CISA KEV + ${vcShown.length} VulnCheck early ${vcAll?`(newest ${vco.length})`:'(stack matches)'}`}else{b.hidden=true;$('kevSub').textContent='CISA KEV'}
+ if(!rows.length){$('kev').innerHTML='<p class="empty">No KEV data.</p>';return}
+ const today=new Date(Date.now()-864e5).toISOString().slice(0,10);
+ rows.sort((a,b)=>(b.date_added>=today)-(a.date_added>=today)||sortHot(a,b)||b.date_added.localeCompare(a.date_added));
+ $('kev').innerHTML=`<table><thead><tr><th>Decision</th><th>CVE and product</th><th class="hide-sm">Added</th><th class="n">EPSS</th><th class="n hide-sm">CVSS</th><th class="hide-sm" title="CISA BOD 26-04 SSVC timeline if internet-facing / if internal">BOD 26-04</th></tr></thead><tbody>${rows.map(r=>`<tr class="row" tabindex="0" data-k="${esc(r._k)}">
+ <td style="white-space:nowrap">${dchip(r._ssvc,r.ssvc)}</td>
+ <td><span class="id">${esc(r.cve)}</span> ${r.date_added>=today?'<span class="chip c-new">New</span>':''}${r._vc?'<span class="chip c-vc" title="Exploitation reported to VulnCheck; not yet in CISA KEV">VulnCheck only</span>':''}${r.vc_lead_days>0?`<span class="chip c-lead" title="VulnCheck listed this ${esc(r.vc_lead_days)} days before CISA">VC +${esc(r.vc_lead_days)}d</span>`:''}${r.ransomware?'<span class="chip c-rw">Ransomware</span>':''}${r.evidence?.poc_count?`<span class="chip c-tag" title="Public exploit code or template exists">PoC ${esc(r.evidence.poc_count)}</span>`:''}${schip(r._hit)}<div>${esc(r.vendor)} ${esc(r.product)}</div><div class="sub">${esc(r.name)}</div></td>
+ <td class="hide-sm" style="white-space:nowrap">${esc(dateOnly(r.date_added))}<div class="sub">${r._vc?'no CISA due date':'due '+esc(dateOnly(r.due))}</div></td>
+ <td class="n">${epssTxt(r.epss)}</td><td class="n hide-sm">${esc(r.cvss?.score??'–')}</td>
+ <td class="hide-sm mono" style="white-space:nowrap" title="Internet-facing / internal">${esc(bodTxt(r.ssvc))}</td></tr>`).join('')}</tbody></table>`}
+$('vcToggle').onclick=e=>{e.stopPropagation();vcAll=!vcAll;store.set('vcAll',vcAll);renderKev()};
+
+function renderNews(){const n=(DATA.news||[]).map((r,i)=>({r,k:'news:'+i,ps:0})),p=(DATA.psirt||[]).map((r,i)=>({r,k:'ps:'+i,ps:1}));
+ const all=n.concat(p).sort((a,b)=>((b.r._hit?2:0)+b.r.score)-((a.r._hit?2:0)+a.r.score)||String(b.r.published).localeCompare(String(a.r.published)));
+ if(!all.length){$('news').innerHTML='<p class="empty">No vendor advisories or scored headlines.</p>';return}
+ $('news').innerHTML=`<ul class="list">${all.map(({r,k,ps})=>`<li class="row" tabindex="0" data-k="${esc(k)}"><div class="t">${ps?`<span class="chip c-vendor">${esc(r.source)}</span>${r.severity?`<span class="chip ${r.severity==='CRITICAL'?'d-Act':'d-Attend'}">${esc(r.severity)}</span>`:''}`:''}${esc(r.title)}</div>
+ <div class="sub">${ps?'Vendor advisory':esc(r.source)} · ${esc(ago(r.published))} ${r.tags.filter(t=>t!=='cve'&&t!=='vendor').map(t=>`<span class="chip ${t==='zero-day'||t==='exploited'?'c-rw':'c-tag'}">${esc(t)}</span>`).join('')}${ps&&r.cves?.length?`<span class="mono">${esc(r.cves.slice(0,3).join(' '))}${r.cves.length>3?' +'+(r.cves.length-3):''}</span>`:''}${schip(r._hit)}</div></li>`).join('')}</ul>`}
+
+function renderMal(){const m=(DATA.supply_chain?.malicious||[]).slice().sort((a,b)=>(b._hit?1:0)-(a._hit?1:0));if(!m.length){$('mal').innerHTML='<p class="empty">No new malicious packages in 48 hours.</p>';return}
+ const by={};m.forEach(r=>by[r.eco]=(by[r.eco]||0)+1);
+ $('mal').innerHTML=`<div class="pri sub">${Object.entries(by).map(([e,n])=>`${esc(e)} ${n}`).join(' · ')}</div><table><tbody>${m.map(r=>`<tr class="row" tabindex="0" data-k="${esc(r.id)}"><td><span class="chip c-tag">${esc(r.eco)}</span></td><td><span class="mono">${esc(r.pkg)}</span>${schip(r._hit)}</td><td class="n sub">${esc(ago(r.published))}</td></tr>`).join('')}</tbody></table>`}
+
+function renderAdv(){const a=DATA.supply_chain?.advisories||[];if(!a.length){$('adv').innerHTML='<p class="empty">No new critical or high package advisories.</p>';return}
+ $('adv').innerHTML=`<ul class="list">${a.map(r=>`<li class="row" tabindex="0" data-k="${esc(r.id)}"><div><span class="chip ${r.severity==='CRITICAL'?'d-Act':'d-Attend'}">${esc(r.severity)}</span><span class="chip c-tag">${esc(r.eco)}</span> <span class="mono">${esc(r.pkg)}</span>${schip(r._hit)}</div><div class="t">${esc(r.summary)}</div></li>`).join('')}</ul>`}
+
+function renderNvd(){const n=(DATA.nvd_critical||[]).slice().sort(sortHot);if(!n.length){$('nvd').innerHTML='<p class="empty">No new critical CVEs in 72 hours.</p>';return}
+ $('nvd').innerHTML=`<ul class="list">${n.map(r=>`<li class="row" tabindex="0" data-k="nvd:${esc(r.cve)}"><div>${dchip(r._ssvc,r.ssvc)}<span class="id">${esc(r.cve)}</span> <span class="sub">CVSS ${esc(r.cvss?.score??'–')} · EPSS ${epssTxt(r.epss)}</span>${r.kev?'<span class="chip c-rw">KEV</span>':''}${r.evidence?.vulncheck?'<span class="chip c-vc">VulnCheck</span>':''}${r.evidence?.poc_count?`<span class="chip c-tag">PoC ${esc(r.evidence.poc_count)}</span>`:''}${schip(r._hit)}</div><div class="sub">${esc((r.desc||'').slice(0,170))}${(r.desc||'').length>170?'…':''}</div></li>`).join('')}</ul>`}
+
+function renderAnalysis(){const A=DATA.analysis,K=DATA.kev?.recent||[];let h='';
+ if(A){$('anaMeta').textContent='Analyst read, '+fmt(A.written_at||DATA.generated_at,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+TZL;
+  h+=`<div class="bluf"><strong>${esc(A.headline||'Bottom line')}</strong>${A.bluf?`<p>${esc(A.bluf)}</p>`:''}</div>`;
+  (A.priorities||[]).forEach((p,i)=>{h+=`<div class="pri"><div>${p.decision?dchip({d:p.decision}):''}<strong>${i+1}. ${esc(p.title)}</strong></div>${p.why?`<div class="sub">${esc(p.why)}</div>`:''}${(p.actions||[]).length?`<ol>${p.actions.map(a=>`<li>${esc(a)}</li>`).join('')}</ol>`:''}${(p.refs||[]).length?`<div class="sub">${p.refs.map(u=>`<a href="${safeUrl(u)}" target="_blank" rel="noopener">${esc((u.split('/')[2]||'link'))}</a>`).join(' · ')}</div>`:''}</div>`});
+  if((A.watch||[]).length)h+=`<div class="pri"><strong>Watching</strong><ol>${A.watch.map(w=>`<li>${esc(w)}</li>`).join('')}</ol></div>`;
+ }else{$('anaMeta').textContent='computed from feeds';h+=`<div class="bluf sub">The written analyst read arrives with the ${SCHED?esc(SCHED)+' ':'next scheduled '}run. Until then this list ranks today's signals automatically.</div>`}
+ const wk=new Date(Date.now()-7*864e5).toISOString().slice(0,10);const top=K.map(r=>({...r,_k:r.cve})).concat((DATA.vulncheck_kev?.only||[]).filter(r=>r._hit).map(r=>({...r,_k:'vc:'+r.cve,_vc:1}))).filter(r=>r._ssvc&&rank[r._ssvc.d]>=2&&r.date_added>=wk).sort(sortHot).slice(0,10);
+ if(top.length)h+=`<div class="pri"><strong>Auto ranked: exploited in the last 7 days needing a decision</strong><div class="sub">CISA KEV adds, plus VulnCheck-only items that match your stack</div></div><ul class="list">${top.map(r=>`<li class="row" tabindex="0" data-k="${esc(r._k)}">${dchip(r._ssvc,r.ssvc)}<span class="id">${esc(r.cve)}</span> ${esc(r.vendor)} ${esc(r.product)}${r._vc?'<span class="chip c-vc">VulnCheck only</span>':''}${schip(r._hit)}<div class="sub">Added ${esc(dateOnly(r.date_added))} · EPSS ${epssTxt(r.epss)}${r._vc?'':' · due '+esc(dateOnly(r.due))}</div></li>`).join('')}</ul>`;
+ $('analysis').innerHTML=h}
+
+function render(){if(!DATA)return;enrich();renderStatus();renderKpis();renderAnalysis();renderKev();renderNews();renderMal();renderAdv();renderNvd()}
+
+function ssvcDetail(r){const s=r.ssvc||{},v=s.vulnrichment,e=s.cvss_estimate;
+ const diff=f=>v&&e&&e[f]&&v[f]&&e[f]!==v[f]?` <span class="dis">(CVSS estimate said ${esc(e[f])})</span>`:'';
+ return `<div>Exploitation <strong>${esc(s.exploitation)}</strong> <span class="sub">from ${srcTxt(s,'exploitation')}</span></div>
+ <div>Automatable <strong>${esc(s.automatable??'unknown')}</strong> <span class="sub">from ${srcTxt(s,'automatable')}</span>${diff('automatable')}</div>
+ <div>Technical impact <strong>${esc(s.technical_impact??'unknown')}</strong> <span class="sub">from ${srcTxt(s,'technical_impact')}</span>${diff('technical_impact')}</div>
+ <div>Mission and well-being <strong>${esc(missionFor(r._hit))}</strong> <span class="sub">from ${r._hit?esc(r._hit.level)+' stack match "'+esc(r._hit.k)+'"':'your default'}</span></div>
+ <div>Decision <strong>${esc(r._ssvc?.d)}</strong>${r._ssvc?.partial?' <span class="sub">(an input is missing, so this is a fallback)</span>':''}</div>
+ <div class="sub">${v?`CISA Vulnrichment record ${esc(v.timestamp?String(v.timestamp).slice(0,10):'')}, SSVC ${esc(v.version||'')}. `:'No CISA Vulnrichment record yet, so Automatable and Technical impact are estimated from CVSS. '}A starting point for triage, not the decision. <a href="#how-it-works">How this is worked out</a></div>`}
+
+function evidenceHtml(r,type){const e=r.evidence||{},L=[],lk=(u,t)=>`<a href="${safeUrl(u)}" target="_blank" rel="noopener">${esc(t)}</a>`;
+ if(type==='kev')L.push(`CISA KEV, added ${esc(dateOnly(r.date_added))}`);else if(r.kev)L.push('CISA KEV (per NVD)');
+ const v=e.vulncheck;if(v)L.push(`VulnCheck KEV, added ${esc(dateOnly(v.date_added))}${r.vc_lead_days>0?`, <strong>${esc(r.vc_lead_days)} days before CISA</strong>`:''} · ${esc(v.reports)} exploitation report${v.reports==1?'':'s'}${v.first_report?`, first ${esc(dateOnly(v.first_report))}`:''}${v.canaries?' · seen by VulnCheck canaries':''}${(v.report_urls||[]).length?'<br>'+v.report_urls.slice(0,4).map((u,i)=>lk(u,(String(u).split('/')[2]||'report')+(i?'':''))).join(' · '):''}${v.xdb_count?`<br>${esc(v.xdb_count)} exploit${v.xdb_count==1?'':'s'} in VulnCheck XDB: ${(v.xdb||[]).slice(0,3).map(x=>lk(x.url,x.type||x.id||'exploit')).join(' · ')}`:''}`);
+ if(e.poc?.length)L.push(`Public exploit code (${esc(e.poc_count)}): ${e.poc.slice(0,5).map(p=>lk(p.url,SRC[p.src]||p.src)).join(' · ')}`);
+ if(e.psirt?.length)L.push(`Vendor advisory: ${e.psirt.map(p=>lk(p.link,p.source)).join(' · ')}`);
+ return L.length?`<ul class="ev">${L.map(x=>`<li>${x}</li>`).join('')}</ul>`:'<span class="sub">No exploitation, PoC or vendor advisory evidence found in the feeds.</span>'}
+
+function whereToCheck(type,r){
+ if(type==='mal'||type==='adv')return `${TOOLS.sca}: search SCA / image scan results for ${r.pkg} (${r.eco}); check internal package mirror and lockfiles for the package and its versions.`;
+ return `${esc(TOOLS.scanner)}: search detections by CVE ${esc(r.cve)}; confirm a detection exists and scanner coverage of affected ${r.vendor?esc(r.vendor)+' ':''}assets. Raise an exposure record in ${esc(TOOLS.itsm)} if any hits.`}
+
+function ticket(type,r){const lines=[];
+ if(type==='kev'||type==='nvd'||type==='vc'){lines.push(`[${r._ssvc?.d||'Review'}] ${r.cve}${r.vendor?` ${r.vendor} ${r.product}`:''}`);
+  if(r.name)lines.push(r.name);if(r.desc)lines.push(r.desc);
+  lines.push(`Exploitation: ${r.ssvc?.exploitation}${type==='kev'?' (CISA KEV, added '+r.date_added+', federal due '+r.due+')':type==='vc'?' (VulnCheck KEV, added '+r.date_added+'; not in CISA KEV)':''}`);
+  {const e=r.evidence||{};if(e.vulncheck)lines.push(`VulnCheck: added ${e.vulncheck.date_added}${r.vc_lead_days>0?` (${r.vc_lead_days} days before CISA)`:''}, ${e.vulncheck.reports} report(s), ${e.vulncheck.xdb_count} XDB exploit(s)`);
+   if(e.poc?.length)lines.push(`Public exploits: ${e.poc.slice(0,5).map(p=>`${SRC[p.src]||p.src} ${p.url}`).join('; ')}`);
+   if(e.psirt?.length)lines.push(`Vendor advisory: ${e.psirt.map(p=>p.link).join('; ')}`)}
+  lines.push(`CVSS ${r.cvss?.score??'n/a'} ${r.cvss?.vector??''}`);lines.push(`EPSS ${epssTxt(r.epss)} (percentile ${r.epss?(r.epss.pct*100).toFixed(0):'n/a'})`);
+  if(r.action)lines.push(`Required action: ${r.action}`);
+  const S=r.ssvc||{},sw=f=>SRC[S.src?.[f]]||'unknown';
+  lines.push(`SSVC hint: Exploitation=${S.exploitation} (${sw('exploitation')}), Automatable=${S.automatable??'?'} (${sw('automatable')}), Technical impact=${S.technical_impact??'?'} (${sw('technical_impact')}), Mission=${missionFor(r._hit)} -> ${r._ssvc?.d}`);
+  lines.push(`BOD 26-04 timeline: ${bod(r.ssvc,true)||'n/a'} if internet-facing, ${bod(r.ssvc,false)||'n/a'} if internal`);
+  lines.push(`https://nvd.nist.gov/vuln/detail/${r.cve}`)}
+ else if(type==='mal'||type==='adv'){lines.push(`[${type==='mal'?'Malicious package':r.severity}] ${r.eco} ${r.pkg} (${r.id})`);lines.push(r.summary);if(r.cves?.length)lines.push('CVEs: '+r.cves.join(', '));lines.push(r.url)}
+ else{lines.push(r.title);lines.push(r.summary);lines.push(r.link)}
+ return lines.filter(Boolean).join('\n')}
+
+function openItem(key){const it=ITEMS[key];if(!it)return;const {type,r}=it;let h='';
+ if(type==='kev'||type==='nvd'||type==='vc'){h=`<h3><span class="id">${esc(r.cve)}</span> ${dchip(r._ssvc,r.ssvc)}${r.ransomware?'<span class="chip c-rw">Ransomware</span>':''}${schip(r._hit)}</h3>
+  ${r.name?`<div><strong>${esc(r.vendor)} ${esc(r.product)}</strong>: ${esc(r.name)}</div>`:''}<div>${esc(r.desc)}</div>
+  <dl class="kv">${type==='vc'?`<dt>VulnCheck added</dt><dd>${esc(dateOnly(r.date_added))}. Not in CISA KEV yet, so there is no federal due date.</dd>`:type==='kev'?`<dt>KEV added</dt><dd>${esc(dateOnly(r.date_added))}, federal due ${esc(dateOnly(r.due))}</dd><dt>Required action</dt><dd>${esc(r.action)}</dd>`:`<dt>Published</dt><dd>${fmt(r.published)}${TZL}</dd>`}
+  <dt>CVSS</dt><dd>${esc(r.cvss?.score??'n/a')} <span class="mono sub">${esc((r.cvss?.vector||'').split('/').slice(0,11).join('/'))}</span></dd>
+  <dt>EPSS</dt><dd>${epssTxt(r.epss)}${r.epss?`, percentile ${(r.epss.pct*100).toFixed(0)}`:''}</dd>
+  <dt>Evidence</dt><dd>${evidenceHtml(r,type)}</dd>
+  <dt>SSVC hint</dt><dd>${ssvcDetail(r)}</dd>
+  <dt>BOD 26-04 timeline</dt><dd>${esc(bod(r.ssvc,true)||'n/a')} if internet-facing, ${esc(bod(r.ssvc,false)||'n/a')} if internal <div class="sub">CISA's federal SSVC response timeline tree (FSU, 60D, 14D, 3D, 3DF = 3 days plus forensics). A useful yardstick for your own SLAs, not a mandate outside federal agencies.</div></dd>
+  ${r.cwes?.length?`<dt>CWE</dt><dd>${esc(r.cwes.join(', '))}</dd>`:''}${r.notes?`<dt>Notes</dt><dd>${esc(r.notes).replace(/(https:\/\/[^\s;]+)/g,'<a target="_blank" rel="noopener" href="$1">$1</a>')}</dd>`:''}
+  <dt>Where to check</dt><dd>${whereToCheck(type,r)}</dd></dl>
+  <div class="row2"><a href="https://nvd.nist.gov/vuln/detail/${esc(r.cve)}" target="_blank" rel="noopener">NVD</a>·<a href="https://www.cve.org/CVERecord?id=${esc(r.cve)}" target="_blank" rel="noopener">CVE.org</a>·<a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog?search_api_fulltext=${esc(r.cve)}" target="_blank" rel="noopener">CISA KEV</a>·<a href="https://osv.dev/vulnerability/${esc(r.cve)}" target="_blank" rel="noopener">OSV</a></div>`}
+ else if(type==='mal'||type==='adv'){h=`<h3>${type==='mal'?'Malicious package':'Package advisory'}: <span class="mono">${esc(r.pkg)}</span>${schip(r._hit)}</h3><div>${esc(r.summary)}</div>
+  <dl class="kv"><dt>Ecosystem</dt><dd>${esc(r.eco)}</dd><dt>ID</dt><dd class="mono">${esc(r.id)}</dd>${r.severity?`<dt>Severity</dt><dd>${esc(r.severity)}</dd>`:''}${r.cves?.length?`<dt>CVEs</dt><dd>${esc(r.cves.join(', '))}</dd>`:''}<dt>Published</dt><dd>${fmt(r.published)}${TZL}</dd><dt>Where to check</dt><dd>${esc(whereToCheck(type,r))}</dd></dl>
+  <div><a href="${safeUrl(r.url)}" target="_blank" rel="noopener">Open on OSV</a></div>`}
+ else{h=`<h3>${esc(r.title)}</h3><div class="sub">${type==='psirt'?'Vendor advisory, ':''}${esc(r.source)} · ${fmt(r.published)}${TZL}${r.severity?' · '+esc(r.severity):''}${r.exploited_cves?.length?' · <span style="color:var(--act)">exploited: '+esc(r.exploited_cves.join(', '))+'</span>':''}</div><div>${esc(r.summary)}</div>${r.cves?.length?`<div>CVEs: <span class="mono">${esc(r.cves.join(', '))}</span></div>`:''}<div><a href="${safeUrl(r.link)}" target="_blank" rel="noopener">${type==='psirt'?'Open the advisory':'Read the story'}</a></div>`}
+ h+=`<div class="row2"><button id="copyT" class="primary">Copy as ticket text</button><button onclick="this.closest('dialog').close()">Close</button><span id="copyMsg" class="sub" style="align-self:center"></span></div>`;
+ $('dlgBody').innerHTML=h;$('dlg').showModal();
+ $('copyT').onclick=async()=>{try{await navigator.clipboard.writeText(ticket(type,r));$('copyMsg').textContent='Copied'}catch(e){$('copyMsg').textContent='Copy blocked by the browser'}}}
+
+document.addEventListener('click',e=>{const row=e.target.closest('.row');if(row&&!e.target.closest('a'))openItem(row.dataset.k)});
+document.addEventListener('keydown',e=>{if(e.target.closest('textarea,select'))return;const row=e.target.closest?.('.row');
+ if(row&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openItem(row.dataset.k);return}
+ if(document.querySelector('dialog[open]'))return;
+ if(e.key==='r'||e.key==='R')doRefresh();if(e.key==='w'||e.key==='W')toggleWall()});
+
+async function fetchJson(url,opt){const r=await fetch(url,Object.assign({cache:'no-store'},opt));if(!r.ok)throw new Error(url+' '+r.status);return r.json()}
+async function detectMode(){if(location.protocol!=='http:'&&!/^(localhost|127\.|\[::1\])/.test(location.hostname)){MODE='static';return}try{const s=await fetchJson('api/status');if(s&&s.ok)MODE='local'}catch(e){MODE='static'}}
+async function getBrief(){const D=await fetchJson('brief.json?t='+Date.now());if(D&&!D.analysis){try{D.analysis=await fetchJson('analysis.json?t='+Date.now())}catch(e){}}return D}
+async function load(){const D=MODE==='local'?await fetchJson('api/brief'):await getBrief();DATA=D;lastLoad=new Date();render()}
+
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function mcpMsg(e){const c=e&&e.code;
+ if(c==='server_not_connected'||c==='needs_reauth')return'Connect Claude Code in Settings, Connectors';
+ if(c==='approval_required'||c==='not_in_manifest'||c==='consent_required')return'Allow Claude Code for this page, then retry';
+ if(c==='blocked_by_policy'||c==='held_export'||c==='not_granted'||c==='capability_disabled')return'Live pull unavailable here';
+ if(c==='server_unavailable'||c==='upstream_error')return'Could not reach Claude Code, try again';
+ return'Refresh failed'}
+let DB=null;
+async function diag(o){try{if(!DB)return;await DB.doc('diag/last_refresh').set(Object.assign({at:new Date().toISOString(),ua:navigator.userAgent.slice(0,160)},o))}catch(e){console.error('diag',e)}}
+async function livePull(b,prev){
+ b.disabled=true;b.textContent='Starting pull…';
+ let lt=null;try{const r=await MCP.listTools();lt=(r.servers||[]).map(x=>({server:x.server,kind:x.kind||'',auth:x.authStatus,tools:(x.tools||[]).map(t=>t.name)}))}catch(e){lt={error:e&&e.code,message:String(e&&e.message||e).slice(0,300)}}
+ try{await MCP.callTool(CCR,'fire_trigger',{trigger_id:REFRESH_TRIGGER},{cache:false})}
+ catch(e){await diag({stage:'fire_trigger',ok:false,code:(e&&e.code)||'',server:(e&&e.server)||'',message:String(e&&e.message||e).slice(0,600),result:JSON.stringify(e&&e.result||null).slice(0,600),listTools:JSON.stringify(lt).slice(0,1500)});throw e}
+ await diag({stage:'fire_trigger',ok:true,listTools:JSON.stringify(lt).slice(0,1500)});
+ const t0=Date.now();let next=t0+20000;
+ while(Date.now()-t0<8*60*1000){
+  const s=Math.round((Date.now()-t0)/1000);b.textContent=`Pulling feeds… ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;
+  await sleep(1000);
+  if(Date.now()>=next){next=Date.now()+10000;
+   try{const D=await getBrief();if(D&&D.generated_at&&D.generated_at!==prev){DATA=D;lastLoad=new Date();render();return'Updated with fresh data'}}catch(e){}}}
+ return'Still running, reload in a minute'}
+async function doRefresh(){if(busy)return;busy=true;const b=$('refresh');const prev=DATA?.generated_at;let hold=4000;
+ try{if(MODE==='local'){b.textContent='Pulling feeds…';b.disabled=true;await fetchJson('api/refresh',{method:'POST'});await load();b.textContent='Refreshed'}
+  else if(MCP&&REFRESH_TRIGGER){try{b.textContent=await livePull(b,prev);hold=6000}
+   catch(e){console.error(e);hold=12000;b.textContent=mcpMsg(e)+(e&&e.code?' ['+e.code+']':'');try{await load()}catch(_){}}}
+  else{diag({stage:'no_mcp',ok:false});b.textContent='Checking…';await load();b.textContent=DATA.generated_at===prev?'Latest snapshot shown':'Updated'}}
+ catch(e){b.textContent='Refresh failed';console.error(e)}
+ finally{busy=false;b.disabled=false;setTimeout(()=>b.textContent='Refresh',hold)}}
+$('refresh').onclick=doRefresh;
+
+// Wall mode: full screen; each panel flips one page at a time, then holds so it can be read.
+// Panels are staggered so they never all move at once. Space or P pauses, - and + change the interval.
+const FLIPS=[15,20,30,45,60,90];let flipSecs=store.get('flipSecs',30);if(!FLIPS.includes(flipSecs))flipSecs=30;
+let wallOn=false,wallTimer=0,paused=false,secs=0;const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function wallBadge(){let b=$('wallBadge');if(!wallOn){b?.remove();return}
+ if(!b){b=document.createElement('span');b.id='wallBadge';$('status').append(b)}
+ b.textContent=paused?'Wall: paused (Space to resume)':`Wall: next page every ${flipSecs}s (- / + to change, Space to pause)`}
+function flip(){if(paused||document.querySelector('dialog[open]'))return;secs++;
+ const panels=[...document.querySelectorAll('.board .body')],stagger=Math.max(2,Math.floor(flipSecs/panels.length));
+ panels.forEach((el,i)=>{if(el.matches(':hover'))return;if(el.scrollHeight<=el.clientHeight+4)return;
+  if((secs+i*stagger)%flipSecs!==0)return;
+  const atEnd=el.scrollTop+el.clientHeight>=el.scrollHeight-4;
+  if(atEnd){el._ends=(el._ends||0)+1;if(el._ends<2)return;el._ends=0;el.scrollTo({top:0,behavior:reduce?'auto':'smooth'});return}
+  // step to the first row that is cut off at the bottom, so nothing is half-read
+  const rows=el.querySelectorAll('tbody tr,.list li,.pri,.bluf');const limit=el.scrollTop+el.clientHeight;let target=el.scrollTop+el.clientHeight*0.85;
+  const head=el.querySelector('thead')?.offsetHeight||0;
+  for(const r of rows){const top=r.offsetTop,bot=top+r.offsetHeight;if(bot>limit-2){target=Math.max(el.scrollTop+40,top-head);break}}
+  el.scrollTo({top:target,behavior:reduce?'auto':'smooth'})})}
+function setFlip(d){const i=Math.min(FLIPS.length-1,Math.max(0,FLIPS.indexOf(flipSecs)+d));flipSecs=FLIPS[i];store.set('flipSecs',flipSecs);secs=0;wallBadge()}
+async function toggleWall(){wallOn=!wallOn;paused=false;secs=0;document.body.classList.toggle('wall',wallOn);$('wallBtn').textContent=wallOn?'Exit wall':'Wall mode';
+ try{if(wallOn&&!document.fullscreenElement)await document.documentElement.requestFullscreen();else if(!wallOn&&document.fullscreenElement)await document.exitFullscreen()}catch(e){}
+ clearInterval(wallTimer);if(wallOn){document.querySelectorAll('.board .body').forEach(el=>el.scrollTop=0);wallTimer=setInterval(flip,1000)}wallBadge()}
+document.addEventListener('keydown',e=>{if(!wallOn||e.target.closest?.('textarea,select,dialog'))return;
+ if(e.key===' '||e.key==='p'||e.key==='P'){e.preventDefault();paused=!paused;wallBadge()}
+ else if(e.key==='-'||e.key==='_')setFlip(1);else if(e.key==='+'||e.key==='=')setFlip(-1)});
+$('wallBtn').onclick=toggleWall;
+document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&wallOn)toggleWall()});
+
+// How it works: in-page help, opened by the button, the ? key or #how-it-works. Tables are drawn from the same constants the board uses.
+let mermaidP=null;
+function loadMermaid(){if(mermaidP)return mermaidP;
+ const urls=['https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js','https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.4.1/mermaid.min.js'];
+ mermaidP=urls.reduce((p,u)=>p.catch(()=>new Promise((ok,no)=>{const sc=document.createElement('script');sc.src=u;sc.onload=()=>window.mermaid?ok(window.mermaid):no();sc.onerror=no;document.head.append(sc)})),Promise.reject());
+ return mermaidP}
+function helpTables(){const L=['Low','Medium','High'],cls=d=>`d-${d==='Track*'?'Trackstar':d}`;
+ const rows=[];for(const e of ['active','poc','none'])for(const a of ['yes','no'])for(const t of ['total','partial'])rows.push([e,a,t,SSVC_ROWS[`${e}|${a}|${t}`]]);
+ $('ssvcTable').innerHTML=`<thead><tr><th>Exploitation</th><th>Automatable</th><th>Technical impact</th>${L.map(l=>`<th class="c">${l} mission</th>`).join('')}</tr></thead><tbody>${rows.map(([e,a,t,d])=>`<tr><td>${e}</td><td>${a}</td><td>${t}</td>${d.map(x=>`<td class="c"><span class="chip ${cls(x)}">${x}</span></td>`).join('')}</tr>`).join('')}</tbody>`;
+ const b=[];for(const k of [1,0])for(const a of [1,0])for(const t of [1,0])b.push([k,a,t,BOD[`${k}1${a}${t}`],BOD[`${k}0${a}${t}`]]);
+ const yn=v=>v?'yes':'no';
+ $('bodTable').innerHTML=`<thead><tr><th>In KEV</th><th>Automatable</th><th>Technical impact</th><th class="c">Internet-facing</th><th class="c">Internal</th></tr></thead><tbody>${b.map(([k,a,t,x,i])=>`<tr><td>${yn(k)}</td><td>${yn(a)}</td><td>${t?'total':'partial'}</td><td class="c mono">${x}</td><td class="c mono">${i}</td></tr>`).join('')}</tbody>`;
+ if(DATA){const all=[...(DATA.kev?.recent||[]),...(DATA.nvd_critical||[])];const vr=all.filter(r=>r.ssvc?.vulnrichment);
+  const dis=vr.filter(r=>{const e=r.ssvc.cvss_estimate||{},v=r.ssvc.vulnrichment;return (e.automatable&&e.automatable!==v.automatable)||(e.technical_impact&&e.technical_impact!==v.technical_impact)});
+  const lead=(DATA.kev?.recent||[]).map(r=>r.vc_lead_days).filter(x=>x!=null),ahead=lead.filter(x=>x>0);
+  $('helpLead').textContent=lead.length?`On the current data, VulnCheck also lists ${lead.length} of ${(DATA.kev?.recent||[]).length} recent CISA KEV entries. It listed ${ahead.length} of them earlier than CISA${ahead.length?`, by a median of ${ahead.sort((a,b)=>a-b)[Math.floor(ahead.length/2)]} days and up to ${Math.max(...ahead)}`:''}.`:'';
+  $('helpAgree').textContent=all.length?`On the current data, ${vr.length} of ${all.length} CVEs on the board have a CISA Vulnrichment record. For ${dis.length} of those, the CVSS estimate would have given a different Automatable or Technical impact.`:''}}
+async function openHelp(sec){const d=$('helpDlg');document.querySelectorAll('dialog[open]').forEach(x=>{if(x!==d)x.close()});helpTables();if(!d.open)d.showModal();
+ if(sec){const el=document.getElementById(sec);if(el)el.scrollIntoView({block:'start'})}
+ try{const m=await loadMermaid();if(!d._m){d._m=1;m.initialize({startOnLoad:false,theme:'dark',securityLevel:'strict',flowchart:{curve:'basis',wrappingWidth:220},themeVariables:{fontFamily:'IBM Plex Sans, system-ui, sans-serif',fontSize:'14px'}});await m.run({querySelector:'#helpDlg pre.mermaid'})}}
+ catch(e){if(!d._n){d._n=1;d.querySelectorAll('pre.mermaid').forEach(p=>{const n=document.createElement('p');n.className='sub';n.textContent='The diagram library could not load here, so the diagram source is shown as text. The numbered steps below cover the same logic.';p.after(n)})}/* Mermaid unavailable (offline or blocked CDN): the diagram source stays readable as text, and the steps carry the same logic. */}}
+$('helpBtn').onclick=()=>openHelp();
+$('helpClose').onclick=()=>{$('helpDlg').close()};
+$('helpDlg').addEventListener('close',()=>{if(location.hash==='#how-it-works')history.replaceState(null,'',location.pathname+location.search)});
+$('helpBody').addEventListener('click',e=>{const a=e.target.closest('.hnav a');if(a){e.preventDefault();document.querySelector(a.getAttribute('href'))?.scrollIntoView({block:'start',behavior:reduce?'auto':'smooth'})}});
+const onHash=()=>{if(location.hash==='#how-it-works')openHelp()};window.addEventListener('hashchange',onHash);
+document.addEventListener('keydown',e=>{if(e.key==='?'&&!e.target.closest?.('textarea,select,input')&&!document.querySelector('dialog[open]'))openHelp()});
+
+// Settings
+$('setBtn').onclick=()=>{$('wlConfirmed').value=cfg.confirmed.join('\n');$('wlLikely').value=cfg.likely.join('\n');$('mission').value=cfg.mission;$('flipSel').value=String(flipSecs);$('setDlg').showModal()};
+$('setForm').addEventListener('submit',()=>{const L=v=>v.split('\n').map(s=>s.trim()).filter(Boolean);cfg={confirmed:L($('wlConfirmed').value),likely:L($('wlLikely').value),mission:$('mission').value};store.set('confirmed',cfg.confirmed);store.set('likely',cfg.likely);store.set('mission',cfg.mission);flipSecs=Number($('flipSel').value)||30;store.set('flipSecs',flipSecs);secs=0;render()});
+$('resetSet').onclick=()=>{$('wlConfirmed').value=DEFAULT_CONFIRMED.join('\n');$('wlLikely').value=DEFAULT_LIKELY.join('\n');$('mission').value='medium'};
+
+(async()=>{try{if(window.claude&&typeof window.claude.use==='function'){window.claude.use('db').then(d=>{DB=d||null}).catch(()=>{});window.claude.use('mcp').then(m=>{MCP=m||null;if(MCP&&DATA)renderStatus()}).catch(()=>{MCP=null})}}catch(e){MCP=null}})();
+(async()=>{await detectMode();try{await load();onHash()}catch(e){$('status').innerHTML='<span><span class="dot bad"></span>Could not load brief data. Press Refresh to retry.</span>';console.error(e)}
+ setInterval(()=>{if(!busy)load().catch(()=>{})},10*60*1000);
+ setInterval(()=>{if(DATA)renderStatus()},60*1000)})();
+}
+</script>
+</body>
+</html>

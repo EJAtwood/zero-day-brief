@@ -1,0 +1,8 @@
+brief.json
+analysis.json
+config.js
+*.tmp
+*.zip
+*.bundle
+__pycache__/
+.env
